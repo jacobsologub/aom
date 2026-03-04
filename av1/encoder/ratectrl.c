@@ -351,14 +351,22 @@ static void update_buffer_level(AV1_COMP *cpi, int encoded_frame_size) {
     p_rc->bits_off_target += rc->avg_frame_bandwidth - encoded_frame_size;
 
   // Clip the buffer level to the maximum specified buffer size.
-  p_rc->bits_off_target =
-      AOMMIN(p_rc->bits_off_target, p_rc->maximum_buffer_size);
-  // For screen-content mode: don't let buffer level go below threshold,
-  // given here as -rc->maximum_ buffer_size, to allow buffer to come back
-  // up sooner after slide change with big overshoot.
-  if (cpi->oxcf.tune_cfg.content == AOM_CONTENT_SCREEN)
+  if (cpi->oxcf.tune_cfg.content == AOM_CONTENT_SCREEN) {
+    // Screen content: clamp credits to optimal_buffer_level to prevent
+    // accumulated undershoot from driving QP too low on scene changes.
+    // Without this, many small static frames build up credits that let
+    // the encoder pick a very low QP on scene changes, producing frames
+    // 5-8x the per-frame budget.
+    p_rc->bits_off_target =
+        AOMMIN(p_rc->bits_off_target, p_rc->optimal_buffer_level);
+    // Don't let buffer go too far negative either (existing behavior),
+    // to allow faster recovery after overshoot.
     p_rc->bits_off_target =
         AOMMAX(p_rc->bits_off_target, -p_rc->maximum_buffer_size);
+  } else {
+    p_rc->bits_off_target =
+        AOMMIN(p_rc->bits_off_target, p_rc->maximum_buffer_size);
+  }
   p_rc->buffer_level = p_rc->bits_off_target;
 
   if (cpi->ppi->use_svc)
